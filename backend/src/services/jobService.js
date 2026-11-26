@@ -1,5 +1,7 @@
 const { jobQueue } = require("../queues/jobQueue.js");
 
+const pool = require("../db/pool.js");
+
 // const createJob = (jobData) => {
 //     return{
 //         id: Date.now(),
@@ -8,6 +10,15 @@ const { jobQueue } = require("../queues/jobQueue.js");
 // };
 
 const createJob = async (jobData) => {
+    const dbResult = await pool.query(
+        `INSERT INTO jobs (type, payload)
+        VALUES($1, $2)
+        RETURNING *`,
+        [jobData.type, jobData.payload]
+    );
+
+    const dbJob = dbResult.rows[0];
+
     const job = await jobQueue.add("process-job", jobData, {
         attempts: 3,
         backoff: {
@@ -16,8 +27,17 @@ const createJob = async (jobData) => {
         }
     });
 
+    await pool.query(
+        `UPDATE jobs
+        SET queue_job_id = $1,
+            updated_at = NOW()
+        WHERE id = $2`,
+        [job.id, dbJob.id]
+    );
+
     return {
-        id: job.id,
+        id: dbJob.id,
+        queueJobId: job.id,
         type: jobData.type,
         payload: jobData.payload,
         status: "waiting"

@@ -2,6 +2,8 @@ const express = require("express");
 
 const jobRoutes = require("./routes/jobRoutes.js");
 
+const errorHandler = require("./middleware/errorHandler.js");
+
 const app = express();
 
 const PORT = 3000;
@@ -15,6 +17,8 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/jobs", jobRoutes);
+
+app.use(errorHandler);
 
 app.listen(PORT, () => {
     console.log(`Server running on PORT ${PORT}`);
