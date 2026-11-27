@@ -26,6 +26,8 @@ const createJob = async (req, res, next) => {
     try {
         // throw new Error("Test centralized error handling");
 
+        const idempotencyKey = req.get("Idempotency-Key");
+
         const validationError = validateJob(req.body);
 
         if (validationError) {
@@ -36,7 +38,7 @@ const createJob = async (req, res, next) => {
             throw new AppError(validationError, 400);
         }
 
-        const job = await createJobService(req.body);
+        const job = await createJobService(req.body, idempotencyKey);
 
         res.status(201).json({
             message: "Job created",
