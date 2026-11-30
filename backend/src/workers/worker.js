@@ -117,3 +117,21 @@ worker.on("error", (error) => {
 });
 
 console.log("Worker is starting...")
+
+let shuttingDown = false;
+
+const shutdown = async (signal) => {
+    if (shuttingDown) return;
+
+    shuttingDown = true;
+
+    console.log(`${signal} received. Shutting down worker...`);
+
+    await worker.close();
+
+    console.log("Worker closed gracefully.");
+    process.exit(0);
+};
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

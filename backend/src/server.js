@@ -2,7 +2,11 @@ const express = require("express");
 
 const jobRoutes = require("./routes/jobRoutes.js");
 
+const {jobQueue } = require("./queues/jobQueue.js")
+
 const errorHandler = require("./middleware/errorHandler.js");
+
+const pool = require("./db/pool.js");
 
 const { dispatchOutboxEvents } = require("./services/outboxDispatcher.js");
 
@@ -23,21 +27,69 @@ app.use("/api/jobs", jobRoutes);
 app.use(errorHandler);
 
 let dispatcherRunning = false;
+let dispatcherInterval;
+let activeDispatcherPromise = null;
+const SHUTDOWN_TIMEOUT = 10000;
 
-app.listen(PORT, () => {
-    console.log(`Server running on PORT ${PORT}`);
+const runDispatcherCycle = () => {
+    if (dispatcherRunning) return;
 
-    setInterval(async () => {
-        if (dispatcherRunning) {return;}
+    dispatcherRunning = true;
 
-        dispatcherRunning = true;
-
+    activeDispatcherPromise = (async () => {
         try {
+            // await new Promise((resolve) => setTimeout(resolve, 5000));
+
             await dispatchOutboxEvents();
         } catch (error) {
             console.error("Outbox dispatch error:", error.message);
         } finally {
             dispatcherRunning = false;
+            activeDispatcherPromise = null;
         }
-    }, 2000);
+    })();
+    return activeDispatcherPromise;
+};
+
+const server = app.listen(PORT, () => {
+    console.log(`Server running on PORT ${PORT}`);
+
+    dispatcherInterval = setInterval(runDispatcherCycle, 2000);
 });
+
+let shuttingDown = false;
+
+const shutdown = async (signal) => {
+    const timeout = setTimeout(() => {
+        console.error("Shutdown timed out. Forcing exit.");
+        process.exit(1);
+    }, SHUTDOWN_TIMEOUT);
+
+    if (shuttingDown) return;
+
+    shuttingDown = true;
+
+    console.log(`${signal} received. Shutting down server...`);
+
+    clearInterval(dispatcherInterval);
+
+    if (activeDispatcherPromise) {
+        console.log("Waiting for active dispatcher cycle...");
+        await activeDispatcherPromise;
+    }
+    server.close(async () => {
+        console.log("HTTP server closed.");
+
+        await jobQueue.close();
+        console.log("BullMQ queue closed.");
+
+        await pool.end();
+        console.log("Database pool closed.");
+
+        clearTimeout(timeout);
+        process.exit(0);
+    });
+};
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
