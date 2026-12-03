@@ -2,6 +2,8 @@ const express = require("express");
 
 const jobRoutes = require("./routes/jobRoutes.js");
 
+const authRoutes = require("./routes/authRoutes.js");
+
 const {jobQueue } = require("./queues/jobQueue.js")
 
 const errorHandler = require("./middleware/errorHandler.js");
@@ -23,6 +25,7 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/jobs", jobRoutes);
+app.use("/api/auth", authRoutes);
 
 app.use(errorHandler);
 
