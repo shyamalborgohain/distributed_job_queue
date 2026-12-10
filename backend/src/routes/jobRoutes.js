@@ -1,11 +1,11 @@
 const express = require("express");
+const authenticateToken = require("../middleware/authMiddleware.js");
 
-const { 
-    createJob,
-    getJobStatus
-} = require("../controllers/jobController.js");
+const { createJob, getJobStatus } = require("../controllers/jobController.js");
 
 const router = express.Router();
+
+router.use(authenticateToken);
 
 // router.post("/", (req, res) => {
 //     res.json({

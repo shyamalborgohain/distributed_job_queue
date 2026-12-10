@@ -7,21 +7,6 @@ const { validateJob } = require("../validators/jobValidator.js");
 
 const AppError = require("../utils/AppError.js");
 
-// const createJob = (req, res) => {
-//     res.json({
-//         message: "Job received",
-//         data: req.body
-//     });
-// };
-
-// const createJob = (req, res) => {
-//     const job = createJobService(req.body);
-//     res.json({
-//         message: "Job created",
-//         data: job
-//     });
-// };
-
 const createJob = async (req, res, next) => {
     try {
         // throw new Error("Test centralized error handling");
@@ -38,7 +23,7 @@ const createJob = async (req, res, next) => {
             throw new AppError(validationError, 400);
         }
 
-        const job = await createJobService(req.body, idempotencyKey);
+        const job = await createJobService(req.body, idempotencyKey, req.user.userId);
 
         res.status(201).json({
             message: "Job created",
@@ -57,7 +42,7 @@ const createJob = async (req, res, next) => {
 
 const getJobStatus = async (req, res, next) => {
     try {
-        const job = await getJobStatusService(req.params.id);
+        const job = await getJobStatusService(req.params.id, req.user.userId);
 
         if (!job) {
             // return res.status(404).json({
@@ -71,8 +56,6 @@ const getJobStatus = async (req, res, next) => {
             data: job
         });
     } catch (error) {
-        // 
-        
         next(error);
     }
 };

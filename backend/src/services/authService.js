@@ -1,5 +1,6 @@
 const bcrypt = require("bcrypt");
 const { createUser, findUserByEmail } = require("./userService.js");
+const jwt = require("jsonwebtoken");
 
 const registerUser = async (email, password) => {
     const existingUser = await findUserByEmail(email);
@@ -24,4 +25,40 @@ const registerUser = async (email, password) => {
     }
 };
 
-module.exports = { registerUser };
+const loginUser = async (email, password) => {
+    const user = await findUserByEmail(email);
+
+    if (!user) {
+        const error = new Error("Invalid email or password");
+        error.statusCode = 401;
+        throw error;
+    }
+
+    const isMatch = await bcrypt.compare(password, user.password_hash);
+
+    if (!isMatch) {
+        const error = new Error("Invalid email or password");
+        error.statusCode = 401;
+        throw error;
+    }
+    
+    const token = jwt.sign(
+        {userId: user.id},
+        process.env.JWT_SECRET,
+        {expiresIn: process.env.JWT_EXPIRES_IN || "1h"}
+    );
+
+    return {
+        user: {
+            id: user.id,
+            email: user.email
+        },
+        token
+    };
+};
+
+
+module.exports = {
+    registerUser,
+    loginUser
+};

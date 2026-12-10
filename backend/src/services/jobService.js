@@ -12,7 +12,7 @@ const AppError = require("../utils/AppError.js");
 //     };
 // };
 
-const createJob = async (jobData, idempotencyKey) => {
+const createJob = async (jobData, idempotencyKey, ownerId) => {
     const client = await pool.connect();
 
     let dbJob;
@@ -22,11 +22,11 @@ const createJob = async (jobData, idempotencyKey) => {
 
         const dbResult = await client.query(
             `WITH next_id AS (SELECT nextval(pg_get_serial_sequence('jobs', 'id')) AS id)
-            INSERT INTO jobs (id, queue_job_id, type, payload, idempotency_key)
-            SELECT id, 'db-' || id::TEXT, $1, $2, $3 FROM next_id
+            INSERT INTO jobs (id, queue_job_id, type, payload, idempotency_key, owner_id)
+            SELECT id, 'db-' || id::TEXT, $1, $2, $3, $4 FROM next_id
             ON CONFLICT (idempotency_key) DO NOTHING
             RETURNING *`,
-            [jobData.type, jobData.payload, idempotencyKey || null]
+            [jobData.type, jobData.payload, idempotencyKey || null, ownerId]
         );
 
         if (dbResult.rows.length === 0) {
@@ -37,13 +37,15 @@ const createJob = async (jobData, idempotencyKey) => {
                 [idempotencyKey]
             );
             const existing = existingJob.rows[0];
+
+            if (String(existing.ownerId) !== String(ownerId)) {
+                throw new AppError("Idempotency key already used", 409);
+            }
     
             if (existing.type !== jobData.type || 
                 !isDeepStrictEqual(existing.payload, jobData.payload)
             ) {
-                throw new AppError(
-                    "Idempotency Key already used with a different request", 409
-                );
+                throw new AppError("Idempotency Key already used with a different request", 409);
             }
     
             const existingQueueJob = await jobQueue.getJob(existing.queue_job_id);
@@ -77,32 +79,6 @@ const createJob = async (jobData, idempotencyKey) => {
         client.release();
     }
 
-    // Add job to BullMQ
-    // let job;
-    
-    // try {
-    //     // throw new Error("Simulated Redis insertion failure");
-
-    //     job = await jobQueue.add("process-job", jobData, {
-    //         jobId: `db-${dbJob.id}`,
-    //         attempts: 3,
-    //         backoff: {
-    //             type: "exponential",
-    //             delay: 2000
-    //         }
-    //     });
-    // } catch (error) {
-    //     try {
-    //         await pool.query(
-    //             `DELETE FROM jobs WHERE id = $1`,
-    //             [dbJob.id]
-    //         );
-    //     } catch (cleanupError) {
-    //         console.error("Failed to clean up DB job:", cleanupError.message);
-    //     }
-    //     throw error;
-    // }
-
     return {
         id: dbJob.id,
         queueJobId: dbJob.queue_job_id,
@@ -112,10 +88,23 @@ const createJob = async (jobData, idempotencyKey) => {
     };
 };
 
-const getJobStatus = async (jobID) => {
+const getJobStatus = async (jobId, ownerId) => {
+
+    // verify that this job belongs to the requesting user
+    const dbResult = await pool.query(
+        `SELECT * FROM jobs
+        WHERE id = $1 AND owner_id = $2`,
+        [jobId, ownerId]
+    );
+
+    if (dbResult.rows.length === 0) {
+        return null;
+    }
+
+    const dbJob = dbResult.rows[0];
     const queueJobId = `db-${jobId}`;
 
-    const job = await jobQueue.getJob(queueJobID);
+    const job = await jobQueue.getJob(queueJobId);
 
     // Job already exists in Redis
     if (job) {
@@ -130,15 +119,15 @@ const getJobStatus = async (jobID) => {
             failedReason: status === "failed" ? job.failedReason: null
         };
     }
-    // Job may still be waiting for Outbox Dispatcher
-    const dbResult = await pool.query(
-        `SELECT * FROM jobs WHERE id = $1`,
-        [JobID]
-    );
-    if (dbResult.rows.length === 0) {
-        return null;
-    }
-    const dbJob = dbResult.rows[0];
+    // // Job may still be waiting for Outbox Dispatcher
+    // const dbResult = await pool.query(
+    //     `SELECT * FROM jobs WHERE id = $1`,
+    //     [jobId]
+    // );
+    // if (dbResult.rows.length === 0) {
+    //     return null;
+    // }
+    // const dbJob = dbResult.rows[0];
 
     return {
         id: dbJob.queue_job_id,
