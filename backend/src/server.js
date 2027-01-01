@@ -12,6 +12,8 @@ const pool = require("./db/pool.js");
 
 const { dispatchOutboxEvents } = require("./services/outboxDispatcher.js");
 
+const logger = require("./utils/logger.js");
+
 const app = express();
 
 const PORT = 3000;
@@ -45,7 +47,7 @@ const runDispatcherCycle = () => {
 
             await dispatchOutboxEvents();
         } catch (error) {
-            console.error("Outbox dispatch error:", error.message);
+            logger.error({ err: error }, "Outbox dispatch error");
         } finally {
             dispatcherRunning = false;
             activeDispatcherPromise = null;
@@ -55,7 +57,7 @@ const runDispatcherCycle = () => {
 };
 
 const server = app.listen(PORT, () => {
-    console.log(`Server running on PORT ${PORT}`);
+    logger.info(`Server running on PORT ${PORT}`);
 
     dispatcherInterval = setInterval(runDispatcherCycle, 2000);
 });
@@ -63,31 +65,32 @@ const server = app.listen(PORT, () => {
 let shuttingDown = false;
 
 const shutdown = async (signal) => {
-    const timeout = setTimeout(() => {
-        console.error("Shutdown timed out. Forcing exit.");
-        process.exit(1);
-    }, SHUTDOWN_TIMEOUT);
-
     if (shuttingDown) return;
 
     shuttingDown = true;
+    
+    const timeout = setTimeout(() => {
+        logger.error("Shutdown timed out. Forcing exit.");
+        process.exit(1);
+    }, SHUTDOWN_TIMEOUT);
 
-    console.log(`${signal} received. Shutting down server...`);
+
+    logger.info(`${signal} received. Shutting down server...`);
 
     clearInterval(dispatcherInterval);
 
     if (activeDispatcherPromise) {
-        console.log("Waiting for active dispatcher cycle...");
+        logger.info("Waiting for active dispatcher cycle...");
         await activeDispatcherPromise;
     }
     server.close(async () => {
-        console.log("HTTP server closed.");
+        logger.info("HTTP server closed.");
 
         await jobQueue.close();
-        console.log("BullMQ queue closed.");
+        logger.info("BullMQ queue closed.");
 
         await pool.end();
-        console.log("Database pool closed.");
+        logger.info("Database pool closed.");
 
         clearTimeout(timeout);
         process.exit(0);

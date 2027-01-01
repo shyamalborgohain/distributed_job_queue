@@ -4,23 +4,25 @@ const pool = require("../db/pool.js");
 
 const retryDbQuery = require("../utils/retryDbQuery");
 
+const logger = require("../utils/logger.js");
+
 const worker = new Worker(
     "job-queue",
     async(job) => {
-        console.log(`Processing job ${job.id}`);
+        logger.info(`Processing job ${job.id}`);
         // console.log("Job data:", job.data);
-        console.log(`Attempts: ${job.attemptsMade + 1}`);
+        logger.info(`Attempts: ${job.attemptsMade + 1}`);
 
         if (job.data.payload.simulateFailure && job.attemptsMade < 2) {
-            console.log("Simulating job failure...");
+            logger.info("Simulating job failure...");
             throw new Error("Temporary processing failure");
         }
 
-        console.log(`Sending email to ${job.data.payload.to}`);      // simulate processing an email job
+        logger.info(`Sending email to ${job.data.payload.to}`);      // simulate processing an email job
 
         // await new Promise(resolve => setTimeout(resolve, 5000));
 
-        console.log(`Finished job ${job.id}`);
+        logger.info(`Finished job ${job.id}`);
 
         return {
             success: true,
@@ -29,19 +31,19 @@ const worker = new Worker(
     },
     {
         connection: {
-            host: "127.0.0.1",
-            port: 6379
+            host: process.env.REDIS_HOST || "127.0.0.1",
+            port: Number(process.env.REDIS_PORT) || 6379
         },
         concurrency: 3
     }
 );
 
 worker.on("ready", () => {
-    console.log("Worker connected to Redis and ready!");
+    logger.info("Worker connected to Redis and ready!");
 });
 
 worker.on("active", async(job) => {
-    console.log(`Job ${job.id} is active`);
+    logger.info(`Job ${job.id} is active`);
 
     try {
         const dbResult = await retryDbQuery(
@@ -56,19 +58,19 @@ worker.on("active", async(job) => {
         );
 
         if (dbResult.rowCount === 0) {
-            console.log(`Skipping active DB update for job ${job.id} (already in a terminal state or row missing)`);
+            logger.info(`Skipping active DB update for job ${job.id} (already in a terminal state or row missing)`);
         } else {
-            console.log(`Postgres updated for job ${job.id}`);
+            logger.info(`Postgres updated for job ${job.id}`);
         }
         // console.log(`PostgreSQL updated for active job ${job.id}. Rows affected: ${dbResult.rowCount}`);
     } catch (error) {
-        console.error(`Failed to update PostgreSQL for active job ${job.id} after retries:`, error.message);
+        logger.error({ err: error}, `Failed to update PostgreSQL for active job ${job.id} after retries`);
     }
 });
 
 worker.on("completed", async(job, result) => {
-    console.log(`Job ${job.id} completed`);
-    console.log("Result:", result);
+    logger.info(`Job ${job.id} completed`);
+    logger.info({ jobId: job.id, result }, "Job result");
 
     try {
         const dbResult = await retryDbQuery(
@@ -83,14 +85,14 @@ worker.on("completed", async(job, result) => {
                 ["completed", job.attemptsMade, job.id]
             );
             
-        console.log(`Postgres updated for job ${job.id}. Rows affected: ${dbResult.rowCount}`);
+        logger.info(`Postgres updated for job ${job.id}. Rows affected: ${dbResult.rowCount}`);
     } catch (error) {
-        console.error(`Failed to update PostgreSQL for job ${job.id} after retries:`, error.message);
+        logger.error({ err: error }, `Failed to update PostgreSQL for job ${job.id} after retries`);
     }
 });
 
 worker.on("failed", async(job, error)  => {
-    console.log(`Job ${job.id} failed:`, error.message);
+    logger.error({ err: error, jobId: job.id, }, "Job failed");
 
     try {
         const state = await job.getState();
@@ -106,17 +108,17 @@ worker.on("failed", async(job, error)  => {
             params),
         [state, job.attemptsMade, error.message, job.id]
         );
-        console.log(`PostgreSQl updated for failed job ${job.id}. Rows affected: ${dbResult.rowCount}`);
+        logger.info(`PostgreSQL updated for failed job ${job.id}. Rows affected: ${dbResult.rowCount}`);
     } catch (dbError) {
-        console.error(`Failed to update PostgreSQL for failed job ${job.id} after retries:`, dbError.message);
+        logger.error({ err: dbError, jobId: job.id}, "Failed to update PostgreSQL for failed job after retries");
     }
 });
 
 worker.on("error", (error) => {
-    console.error("Worker error:", error)
+    logger.error({ err: error}, "Worker error")
 });
 
-console.log("Worker is starting...")
+logger.info("Worker is starting...")
 
 let shuttingDown = false;
 
@@ -125,11 +127,11 @@ const shutdown = async (signal) => {
 
     shuttingDown = true;
 
-    console.log(`${signal} received. Shutting down worker...`);
+    logger.info(`${signal} received. Shutting down worker...`);
 
     await worker.close();
 
-    console.log("Worker closed gracefully.");
+    logger.info("Worker closed gracefully.");
     process.exit(0);
 };
 
