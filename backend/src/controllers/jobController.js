@@ -1,7 +1,8 @@
 const { 
     createJob: createJobService,
-    getJobStatus: getJobStatusService }
-    = require("../services/jobService.js");
+    getJobStatus: getJobStatusService,
+    getAllJobs: getAllJobsService
+} = require("../services/jobService.js");
     
 const { validateJob } = require("../validators/jobValidator.js");
 
@@ -60,7 +61,21 @@ const getJobStatus = async (req, res, next) => {
     }
 };
 
+const getAllJobs = async (req, res, next) => {
+    try {
+        const jobs = await getAllJobsService();
+
+        res.status(200).json({
+            count: jobs.length,
+            data: jobs
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 module.exports = {
     createJob,
-    getJobStatus
+    getJobStatus,
+    getAllJobs
 };

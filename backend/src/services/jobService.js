@@ -143,7 +143,17 @@ const getJobStatus = async (jobId, ownerId) => {
 
 };
 
+const getAllJobs = async () => {
+    const result = await pool.query(
+        `SELECT id, owner_id, type, payload, status,
+            attempts, failed_reason, created_at, updated_at
+            FROM jobs ORDER BY created_at DESC`
+    );
+    return result.rows;
+};
+
 module.exports = {
     createJob,
-    getJobStatus
+    getJobStatus,
+    getAllJobs
 };

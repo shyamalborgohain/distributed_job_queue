@@ -43,7 +43,10 @@ const loginUser = async (email, password) => {
     }
     
     const token = jwt.sign(
-        {userId: user.id},
+        {
+            userId: user.id,
+            role: user.role
+        },
         process.env.JWT_SECRET,
         {expiresIn: process.env.JWT_EXPIRES_IN || "1h"}
     );
@@ -51,7 +54,8 @@ const loginUser = async (email, password) => {
     return {
         user: {
             id: user.id,
-            email: user.email
+            email: user.email,
+            role: user.role
         },
         token
     };
